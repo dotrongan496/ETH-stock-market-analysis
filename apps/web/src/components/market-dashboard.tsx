@@ -6,7 +6,9 @@ import AccountMenu from "@/components/account-menu";
 import AuthDialog, { type AuthReason } from "@/components/auth-dialog";
 import ChartHeader from "@/components/chart-header";
 import { ChartSkeleton, LoadingBar, StaleVeil } from "@/components/chart-loading";
+import ChartToolbar from "@/components/chart-toolbar";
 import CompareChart, { type CompareEntry } from "@/components/compare-chart";
+import DcaDialog from "@/components/dca-dialog";
 import InstrumentSidebar from "@/components/instrument-sidebar";
 import PriceChart from "@/components/price-chart";
 import {
@@ -22,9 +24,12 @@ import {
 import { onSignedIn, setAfterSignIn, takeAfterSignIn, useAuth } from "@/lib/auth";
 import { nextFreeSlot, type CompareSlot } from "@/lib/compare";
 import { DEFAULT_USD_VND_RATE, parseRate } from "@/lib/format";
+import { activeIndicators } from "@/lib/indicators";
 import { baseSymbol } from "@/lib/instrument";
+import type { ChartWindow } from "@/lib/period-stats";
 import type { StockView } from "@/lib/price-limits";
 import { DEFAULT_RANGE, yearsSpanned, type ChartRange } from "@/lib/range";
+import { createStore } from "@/lib/store";
 
 /** Price series kept in memory, so flipping between symbols / intervals is instant. */
 const MAX_CACHED_SERIES = 30;
@@ -71,6 +76,10 @@ export default function MarketDashboard() {
   const [seriesState, setSeriesState] = useState<SeriesState>({ cache: {}, order: [], errors: {} });
   /** Open sign-in dialog, with why it was opened; null when closed. */
   const [authDialog, setAuthDialog] = useState<{ reason: AuthReason } | null>(null);
+  const [dcaOpen, setDcaOpen] = useState(false);
+  /** Candles on the price chart, for the period statistics (changes on every drag step). */
+  const [visibleWindow] = useState(() => createStore<ChartWindow | null>(null));
+  const indicators = activeIndicators.use();
 
   // Signed out: prices only. "Cổ phiếu VN → Thị trường" needs an account.
   const auth = useAuth();
@@ -126,12 +135,16 @@ export default function MarketDashboard() {
   });
 
   // VND-quoted series do not depend on the USDT rate, so they are not refetched when it changes.
-  const keyOf = (item: Instrument) =>
-    [item.symbol, interval, item.quote_currency === "VND" ? "VND" : rate].join("|");
+  const keyOf = (item: Instrument, candles: Interval = interval) =>
+    [item.symbol, candles, item.quote_currency === "VND" ? "VND" : rate].join("|");
   const wanted = [...(selected ? [selected] : []), ...compared.map((c) => c.item)].map((item) => ({
     item,
     key: keyOf(item),
+    interval,
   }));
+  // The DCA simulator buys on daily candles, whatever the chart shows.
+  const dcaKey = dcaOpen && selected ? keyOf(selected, "1d") : null;
+  if (selected && dcaKey) wanted.push({ item: selected, key: dcaKey, interval: "1d" });
   const missing = wanted.filter(
     ({ key }) => !(key in seriesState.cache) && !(key in seriesState.errors),
   );
@@ -140,14 +153,14 @@ export default function MarketDashboard() {
   // only aborted when the dashboard unmounts.
   const inflight = useRef(new Map<string, AbortController>());
   const [retryTick, setRetryTick] = useState(0);
-  const loadSeries = (item: Instrument, key: string, prefetch = false) => {
+  const loadSeries = (item: Instrument, key: string, candles: Interval, prefetch = false) => {
     if (inflight.current.has(key)) return;
     const controller = new AbortController();
     inflight.current.set(key, controller);
     const settle = () => {
       if (inflight.current.get(key) === controller) inflight.current.delete(key);
     };
-    fetchPrices(item.symbol, interval, rate, controller.signal)
+    fetchPrices(item.symbol, candles, rate, controller.signal)
       .then((series) => {
         settle();
         setSeriesState((previous) => addToCache(previous, key, series));
@@ -169,7 +182,7 @@ export default function MarketDashboard() {
 
   // Fetch every missing series that is on screen.
   const startFetches = useEffectEvent(() => {
-    for (const { item, key } of missing) loadSeries(item, key);
+    for (const { item, key, interval: candles } of missing) loadSeries(item, key, candles);
   });
   const missingKey = missing.map(({ key }) => key).join(",");
   useEffect(() => {
@@ -185,7 +198,7 @@ export default function MarketDashboard() {
     if (!item) return;
     const key = keyOf(item);
     if (key in seriesState.cache || key in seriesState.errors) return;
-    prefetchTimer.current = setTimeout(() => loadSeries(item, key, true), PREFETCH_DELAY_MS);
+    prefetchTimer.current = setTimeout(() => loadSeries(item, key, interval, true), PREFETCH_DELAY_MS);
   };
 
   useEffect(() => {
@@ -340,6 +353,12 @@ export default function MarketDashboard() {
           marketView={marketView}
           account={<AccountMenu onSignIn={openSignIn} />}
         />
+        <ChartToolbar
+          visibleWindow={visibleWindow}
+          comparing={comparing}
+          disabled={!selected}
+          onOpenDca={() => setDcaOpen(true)}
+        />
         <section aria-label="Biểu đồ giá" className="relative min-h-[420px] flex-1 md:min-h-0">
           {comparing ? (
             <CompareChart
@@ -354,6 +373,8 @@ export default function MarketDashboard() {
               series={currentSeries}
               range={range}
               view={marketView ? "market" : "value"}
+              indicators={indicators}
+              onWindowChange={visibleWindow.set}
             />
           )}
           {overlay}
@@ -364,6 +385,15 @@ export default function MarketDashboard() {
         open={authDialog !== null && !signedIn}
         reason={authDialog?.reason ?? null}
         onClose={closeSignIn}
+      />
+      <DcaDialog
+        open={dcaOpen}
+        onClose={() => setDcaOpen(false)}
+        instrument={selected}
+        series={dcaKey ? seriesState.cache[dcaKey] : undefined}
+        error={dcaKey ? (seriesState.errors[dcaKey] ?? null) : null}
+        onRetry={retry}
+        visibleWindow={visibleWindow}
       />
     </div>
   );

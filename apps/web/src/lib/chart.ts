@@ -33,7 +33,12 @@ export function chromeOptions(theme: Theme): DeepPartial<ChartOptions> {
   const c = CHROME[theme];
   const line = { color: c.crosshair, labelBackgroundColor: c.label };
   return {
-    layout: { background: { type: ColorType.Solid, color: c.background }, textColor: c.text },
+    layout: {
+      background: { type: ColorType.Solid, color: c.background },
+      textColor: c.text,
+      // Line between the candles and the RSI / MACD panes (drag it to resize them).
+      panes: { separatorColor: c.border, separatorHoverColor: c.grid },
+    },
     grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
     rightPriceScale: { borderColor: c.border },
     timeScale: { borderColor: c.border },

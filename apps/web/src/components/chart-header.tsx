@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import ChangeBadge from "@/components/change-badge";
 import ComparePicker from "@/components/compare-picker";
+import DigitsInput from "@/components/digits-input";
 import NumberWheel, { type WheelOption } from "@/components/number-wheel";
 import SegmentedControl, { type SegmentOption } from "@/components/segmented-control";
 import type { Instrument, Interval } from "@/lib/api";
@@ -306,10 +307,6 @@ function RateInput({
   valid: boolean;
   onChange: (digits: string) => void;
 }) {
-  // Raw digits while typing, grouped ("25.400") once the field loses focus.
-  const [focused, setFocused] = useState(false);
-  const shown = focused || !value ? value : formatNumber(Number(value), 0);
-
   return (
     <label className="flex flex-col gap-1">
       <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
@@ -320,18 +317,15 @@ function RateInput({
           valid ? "border-line focus-within:border-accent" : "border-down"
         }`}
       >
-        <input
-          type="text"
-          inputMode="numeric"
+        <DigitsInput
           autoComplete="off"
           spellCheck={false}
           placeholder="25.400"
-          value={shown}
+          value={value}
+          maxDigits={7}
           aria-invalid={!valid}
           title={valid ? "Áp dụng cho giá Crypto (USDT)" : "Nhập số nguyên dương, tối đa 1.000.000"}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 7))}
+          onChange={onChange}
           className="w-20 bg-transparent text-right text-sm font-medium tabular-nums outline-none placeholder:text-muted/60"
         />
         <span className="ml-1.5 text-sm text-muted">₫</span>
