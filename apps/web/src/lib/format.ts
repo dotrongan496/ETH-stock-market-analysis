@@ -79,6 +79,25 @@ export function formatCompactVnd(value: number | null | undefined): string {
   return formatVnd(value);
 }
 
+/** Large count in words, e.g. "1,2 triệu", "845 nghìn"; small ones as plain numbers. */
+export function formatCompactNumber(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  for (const [scale, word] of [...SCALES, [1e3, "nghìn"] as const]) {
+    if (abs >= scale) return `${compact.format(value / scale)} ${word}`;
+  }
+  return formatVolume(value);
+}
+
+/** Quantity of shares / coins bought, with enough decimals for a fraction of a coin. */
+export function formatUnits(value: number): string {
+  const abs = Math.abs(value);
+  if (abs === 0) return "0";
+  if (abs >= 1000) return formatNumber(value, 0);
+  if (abs >= 1) return formatNumber(value, 2);
+  return formatNumber(value, Math.min(8, 3 - Math.floor(Math.log10(abs))));
+}
+
 /** Traded quantity: shares for stocks, coins for crypto. */
 export function formatVolume(value: number): string {
   const abs = Math.abs(value);

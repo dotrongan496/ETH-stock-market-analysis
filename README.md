@@ -54,6 +54,18 @@ pnpm --filter web dev        # http://localhost:3000
 | `GET /api/instruments?usd_vnd_rate=25400` | Toàn bộ mã kèm giá đóng cửa mới nhất quy đổi VND và % thay đổi so với phiên trước |
 | `GET /api/prices/{symbol}?interval=1d\|1m&usd_vnd_rate=25400` | Nến OHLCV bằng VND. `1d`: nến ngày, `1m`: gộp theo tháng. Giá USDT nhân với `usd_vnd_rate`, giá VND giữ nguyên, khối lượng không quy đổi |
 
+### Công cụ phân tích trên biểu đồ
+
+Tính ngay trên trình duyệt từ các nến đã tải về, không gọi thêm API:
+
+| Công cụ | Nội dung | Code (`apps/web/src/`) |
+|---|---|---|
+| Thống kê theo kỳ (thanh dưới header) | Biến động % và ₫, giá cao nhất / thấp nhất kèm ngày, sụt giảm tối đa (từ đỉnh xuống đáy, theo giá đóng cửa), thanh khoản trung bình mỗi phiên. Tính trên các nến đang hiển thị, tự cập nhật khi đổi mã, khoảng thời gian, tỷ giá USDT, kéo hoặc zoom biểu đồ | `lib/period-stats.ts`, `components/chart-toolbar.tsx` |
+| Chỉ báo kỹ thuật (nút *Chỉ báo*) | MA20, MA50, EMA200, Bollinger Bands (20, 2) vẽ trên nến; RSI (14) với ngưỡng 70/30 và MACD (12, 26, 9) ở khung riêng bên dưới. Giá trị hiện trong chú thích và tooltip. Lựa chọn được lưu trong trình duyệt | `lib/indicators.ts`, `components/price-chart.tsx` |
+| Giả lập DCA (nút *Giả lập DCA*) | Mua một số tiền cố định ở giá đóng cửa phiên đầu tiên mỗi tháng / tuần, trên nến ngày của mã đang chọn: tổng vốn, giá trị danh mục, lãi/lỗ, giá vốn trung bình, số lượng tích lũy, biểu đồ vốn và giá trị, lịch sử mua. Không tính phí, thuế, cổ tức | `lib/dca.ts`, `components/dca-dialog.tsx` |
+
+Công thức chỉ báo theo mặc định của TradingView: EMA khởi tạo bằng SMA, RSI làm mượt kiểu Wilder, Bollinger dùng độ lệch chuẩn tổng thể.
+
 ### Tự động cập nhật giá
 
 Workflow [`.github/workflows/sync-prices.yml`](.github/workflows/sync-prices.yml) chạy lệnh đồng bộ trên GitHub Actions (7 ngày gần nhất, upsert):

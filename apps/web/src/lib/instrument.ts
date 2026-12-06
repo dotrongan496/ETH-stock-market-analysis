@@ -11,8 +11,10 @@ export function exchangeLabel(exchange: string): string {
   return EXCHANGE_LABELS[exchange] ?? exchange;
 }
 
-/** "BTCUSDT" -> "BTC"; stock symbols are returned as-is. */
-export function baseSymbol(instrument: Instrument): string {
+/** "BTCUSDT" -> "BTC"; stock symbols are returned as-is. Also takes a price series. */
+export function baseSymbol(
+  instrument: Pick<Instrument, "symbol" | "quote_currency" | "asset_class">,
+): string {
   const { symbol, quote_currency: quote, asset_class: assetClass } = instrument;
   if (assetClass === "crypto" && symbol.endsWith(quote) && symbol.length > quote.length) {
     return symbol.slice(0, -quote.length);
