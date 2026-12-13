@@ -45,6 +45,36 @@ export interface PriceSeries {
   bars: PriceBar[];
 }
 
+export type MaCross = "golden" | "death";
+
+export interface ScreenerItem {
+  symbol: string;
+  exchange: string;
+  asset_class: AssetClass;
+  name: string | null;
+  quote_currency: string;
+  sector: string;
+  last_trade_date: string | null;
+  last_close: number | null;
+  last_close_vnd: number | null;
+  prev_close: number | null;
+  change_1d_pct: number | null;
+  change_1w_pct: number | null;
+  change_1m_pct: number | null;
+  last_volume: number | null;
+  turnover_vnd: number | null;
+  rsi_14: number | null;
+  sma_20_vnd: number | null;
+  sma_50_vnd: number | null;
+  above_ma50: boolean | null;
+  ma_cross: MaCross | null;
+  avg_volume_20: number | null;
+  volume_ratio_20: number | null;
+  high_52w_vnd: number | null;
+  low_52w_vnd: number | null;
+  from_52w_high_pct: number | null;
+}
+
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
@@ -89,6 +119,10 @@ async function getJson<T>(
 
 export function fetchInstruments(usdVndRate: number, signal?: AbortSignal): Promise<Instrument[]> {
   return getJson("/api/instruments", { usd_vnd_rate: String(usdVndRate) }, signal);
+}
+
+export function fetchScreener(usdVndRate: number, signal?: AbortSignal): Promise<ScreenerItem[]> {
+  return getJson("/api/screener", { usd_vnd_rate: String(usdVndRate) }, signal);
 }
 
 export function fetchPrices(

@@ -26,6 +26,8 @@ import {
   type SortKey,
 } from "@/lib/watchlist";
 
+export type PageView = "chart" | "overview";
+
 const STOCK_VIEWS: ReadonlyArray<{ value: StockView; label: string }> = [
   { value: "value", label: "Giá trị" },
   { value: "market", label: "Thị trường" },
@@ -49,6 +51,9 @@ interface InstrumentSidebarProps {
   onStockViewChange: (view: StockView) => void;
   /** Signed out: "Thị trường" shows a lock and asks to sign in. */
   marketLocked?: boolean;
+  /** Active workspace view: single-symbol chart or market overview (heatmap + screener). */
+  pageView: PageView;
+  onPageViewChange: (view: PageView) => void;
   selected: string | null;
   onSelect: (symbol: string) => void;
   /** Pointer / focus resting on a row (null when it leaves): load that chart ahead of a click. */
@@ -64,6 +69,8 @@ export default function InstrumentSidebar({
   stockView,
   onStockViewChange,
   marketLocked = false,
+  pageView,
+  onPageViewChange,
   selected,
   onSelect,
   onPrefetch,
@@ -134,7 +141,7 @@ export default function InstrumentSidebar({
     <InstrumentRow
       key={instrumentId(item)}
       item={item}
-      active={item.symbol === selected}
+      active={pageView === "chart" && item.symbol === selected}
       starred={isStarred(item)}
       showTurnover={showTurnover}
       limits={marketView ? instrumentLimits(item) : null}
@@ -156,6 +163,30 @@ export default function InstrumentSidebar({
           <ThemeSwitch />
         </div>
       </div>
+
+      <nav
+        aria-label="Chế độ xem"
+        className="mx-3 mb-2 grid grid-cols-2 gap-1 rounded-lg border border-line/70 bg-canvas p-1"
+      >
+        <button
+          type="button"
+          aria-current={pageView === "chart" ? "page" : undefined}
+          onClick={() => onPageViewChange("chart")}
+          className={tabClass(pageView === "chart")}
+        >
+          <ChartNavIcon />
+          Biểu đồ
+        </button>
+        <button
+          type="button"
+          aria-current={pageView === "overview" ? "page" : undefined}
+          onClick={() => onPageViewChange("overview")}
+          className={tabClass(pageView === "overview")}
+        >
+          <GridNavIcon />
+          Tổng quan
+        </button>
+      </nav>
 
       <div
         role="tablist"
@@ -594,6 +625,31 @@ function LockIcon() {
     <svg viewBox="0 0 16 16" aria-hidden className="size-3.5">
       <rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
       <path d="M5.5 7V5a2.5 2.5 0 015 0v2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+function ChartNavIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 shrink-0">
+      <path
+        d="M2.5 12.5V3.5M5.5 10V6M8.5 11V4.5M11.5 9V5.5M14 12.5H2.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function GridNavIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 shrink-0">
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.35" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.35" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.35" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.35" />
     </svg>
   );
 }
