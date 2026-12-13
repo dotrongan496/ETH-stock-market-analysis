@@ -38,6 +38,14 @@ class InstrumentQuote:
     last_volume: Decimal | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class InstrumentBars:
+    """An instrument together with its recent daily OHLCV bars (oldest first)."""
+
+    instrument: InstrumentInfo
+    bars: list[Bar]
+
+
 _INSTRUMENT_COLUMNS = (
     Instrument.id,
     Instrument.symbol,
@@ -68,6 +76,50 @@ def build_latest_closes_query(sessions: int = 2) -> Select[Any]:
         .outerjoin(recent, true())
         .where(Instrument.is_active.is_(True))
         .order_by(Instrument.asset_class.desc(), Instrument.symbol, recent.c.trade_date.desc())
+    )
+
+
+def build_recent_bars_query(
+    sessions: int = 365, asset_class: str | None = None
+) -> Select[Any]:
+    """Active instruments joined to their `sessions` most recent daily OHLCV bars.
+
+    Uses a LATERAL subquery over the (instrument_id, trade_date) primary key so cost
+    scales with the number of active instruments rather than total history size.
+    Instruments without bars are still returned (outer join, NULL bar fields).
+    """
+    recent = (
+        select(
+            DailyPrice.trade_date,
+            DailyPrice.open,
+            DailyPrice.high,
+            DailyPrice.low,
+            DailyPrice.close,
+            DailyPrice.volume,
+        )
+        .where(DailyPrice.instrument_id == Instrument.id)
+        .order_by(DailyPrice.trade_date.desc())
+        .limit(sessions)
+        .lateral("recent")
+    )
+    stmt = (
+        select(
+            *_INSTRUMENT_COLUMNS,
+            recent.c.trade_date,
+            recent.c.open,
+            recent.c.high,
+            recent.c.low,
+            recent.c.close,
+            recent.c.volume,
+        )
+        .select_from(Instrument)
+        .outerjoin(recent, true())
+        .where(Instrument.is_active.is_(True))
+    )
+    if asset_class is not None:
+        stmt = stmt.where(Instrument.asset_class == asset_class)
+    return stmt.order_by(
+        Instrument.asset_class.desc(), Instrument.symbol, recent.c.trade_date.asc()
     )
 
 
@@ -138,6 +190,38 @@ def group_latest_closes(rows: Iterable[Any]) -> list[InstrumentQuote]:
     return quotes
 
 
+def group_recent_bars(rows: Iterable[Any]) -> list[InstrumentBars]:
+    """Fold rows from `build_recent_bars_query` into one InstrumentBars per instrument.
+
+    Bars for each instrument are sorted oldest-first regardless of database row order.
+    """
+    instruments: dict[int, InstrumentInfo] = {}
+    bars_by_id: dict[int, list[Bar]] = {}
+    for row in rows:
+        if row.id not in instruments:
+            instruments[row.id] = _instrument_from_row(row)
+            bars_by_id[row.id] = []
+        if row.trade_date is not None and row.close is not None:
+            bars_by_id[row.id].append(
+                Bar(
+                    time=row.trade_date,
+                    open=row.open,
+                    high=row.high,
+                    low=row.low,
+                    close=row.close,
+                    volume=row.volume,
+                )
+            )
+
+    return [
+        InstrumentBars(
+            instrument=info,
+            bars=sorted(bars_by_id[inst_id], key=lambda b: b.time),
+        )
+        for inst_id, info in instruments.items()
+    ]
+
+
 class MarketRepository:
     """Read access to instruments and daily bars for the API layer."""
 
@@ -147,6 +231,13 @@ class MarketRepository:
     def list_quotes(self) -> list[InstrumentQuote]:
         """Every active instrument with its latest and previous close."""
         return group_latest_closes(self._session.execute(build_latest_closes_query()))
+
+    def list_recent_bars(
+        self, sessions: int = 365, asset_class: str | None = None
+    ) -> list[InstrumentBars]:
+        """Every active instrument with up to `sessions` recent daily bars (oldest first)."""
+        stmt = build_recent_bars_query(sessions=sessions, asset_class=asset_class)
+        return group_recent_bars(self._session.execute(stmt))
 
     def find_instruments(self, symbol: str, exchange: str | None = None) -> list[InstrumentInfo]:
         """Instruments matching a symbol; more than one means it is listed on several venues."""

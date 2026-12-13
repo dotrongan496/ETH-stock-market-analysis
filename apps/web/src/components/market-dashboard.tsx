@@ -9,17 +9,20 @@ import { ChartSkeleton, LoadingBar, StaleVeil } from "@/components/chart-loading
 import ChartToolbar from "@/components/chart-toolbar";
 import CompareChart, { type CompareEntry } from "@/components/compare-chart";
 import DcaDialog from "@/components/dca-dialog";
-import InstrumentSidebar from "@/components/instrument-sidebar";
+import InstrumentSidebar, { type PageView } from "@/components/instrument-sidebar";
+import MarketOverview from "@/components/market-overview";
 import PriceChart from "@/components/price-chart";
 import {
   API_BASE_URL,
   errorMessage,
   fetchInstruments,
   fetchPrices,
+  fetchScreener,
   type AssetClass,
   type Instrument,
   type Interval,
   type PriceSeries,
+  type ScreenerItem,
 } from "@/lib/api";
 import { onSignedIn, setAfterSignIn, takeAfterSignIn, useAuth } from "@/lib/auth";
 import { nextFreeSlot, type CompareSlot } from "@/lib/compare";
@@ -40,6 +43,12 @@ interface InstrumentsState {
   requestKey: string;
   rate: number;
   items: Instrument[] | null;
+  error: string | null;
+}
+
+interface ScreenerState {
+  requestKey: string;
+  items: ScreenerItem[] | null;
   error: string | null;
 }
 
@@ -72,7 +81,9 @@ export default function MarketDashboard() {
   const [chartInterval, setChartInterval] = useState<Interval>("1d");
   const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE);
   const [reloadToken, setReloadToken] = useState(0);
+  const [pageView, setPageView] = useState<PageView>("chart");
   const [instrumentsState, setInstrumentsState] = useState<InstrumentsState | null>(null);
+  const [screenerState, setScreenerState] = useState<ScreenerState | null>(null);
   const [seriesState, setSeriesState] = useState<SeriesState>({ cache: {}, order: [], errors: {} });
   /** Open sign-in dialog, with why it was opened; null when closed. */
   const [authDialog, setAuthDialog] = useState<{ reason: AuthReason } | null>(null);
@@ -111,6 +122,37 @@ export default function MarketDashboard() {
       });
     return () => controller.abort();
   }, [instrumentsKey, rate]);
+
+  // Overview snapshot (Heatmap + Screener): loaded on demand and refreshed when rate changes.
+  const screenerKey = `${rate}|${reloadToken}`;
+  const fetchedScreenerKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (pageView !== "overview") return;
+    if (fetchedScreenerKey.current === screenerKey) return;
+    fetchedScreenerKey.current = screenerKey;
+    const controller = new AbortController();
+    let settled = false;
+    fetchScreener(rate, controller.signal)
+      .then((items) => {
+        settled = true;
+        setScreenerState({ requestKey: screenerKey, items, error: null });
+      })
+      .catch((error: unknown) => {
+        settled = true;
+        if (controller.signal.aborted) return;
+        setScreenerState((previous) => ({
+          requestKey: screenerKey,
+          items: previous?.items ?? null,
+          error: errorMessage(error),
+        }));
+      });
+    return () => {
+      controller.abort();
+      if (!settled && fetchedScreenerKey.current === screenerKey) {
+        fetchedScreenerKey.current = null;
+      }
+    };
+  }, [pageView, screenerKey, rate]);
 
   const instruments = instrumentsState?.items ?? null;
   const instrumentsError =
@@ -215,8 +257,15 @@ export default function MarketDashboard() {
   const seriesError = seriesKey ? (seriesState.errors[seriesKey] ?? null) : null;
 
   const selectSymbol = (next: string) => {
+    setPageView("chart");
     setSelectedSymbol(next);
     setCompare((list) => list.filter((slot) => slot.symbol !== next));
+  };
+  const selectFromOverview = (item: ScreenerItem) => {
+    setTab(item.asset_class);
+    setPageView("chart");
+    setSelectedSymbol(item.symbol);
+    setCompare((list) => list.filter((slot) => slot.symbol !== item.symbol));
   };
   const addCompare = (next: string) =>
     setCompare((list) => {
@@ -233,6 +282,7 @@ export default function MarketDashboard() {
   };
 
   const showMarket = () => {
+    setPageView("chart");
     setTab("stock");
     setStockView("market");
     setChartInterval("1d"); // also the interval kept when going back to "Giá trị"
@@ -328,58 +378,76 @@ export default function MarketDashboard() {
         stockView={effectiveView}
         onStockViewChange={chooseStockView}
         marketLocked={!signedIn}
+        pageView={pageView}
+        onPageViewChange={setPageView}
         selected={symbol}
         onSelect={selectSymbol}
         onPrefetch={prefetch}
         onRetry={retry}
       />
       <main className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <ChartHeader
-          instrument={selected}
-          appliedRate={instrumentsState?.rate ?? rate}
-          rateInput={rateInput}
-          rateValid={parseRate(rateInput) !== null}
-          onRateInput={setRateInput}
-          interval={interval}
-          onIntervalChange={changeInterval}
-          range={range}
-          onRangeChange={setRange}
-          maxYears={maxYears}
-          instruments={instruments}
-          compare={compared.map(({ symbol: s, slot }) => ({ symbol: s, slot }))}
-          onCompareAdd={addCompare}
-          onCompareRemove={removeCompare}
-          onCompareClear={() => setCompare([])}
-          marketView={marketView}
-          account={<AccountMenu onSignIn={openSignIn} />}
-        />
-        <ChartToolbar
-          visibleWindow={visibleWindow}
-          comparing={comparing}
-          disabled={!selected}
-          onOpenDca={() => setDcaOpen(true)}
-        />
-        <section aria-label="Biểu đồ giá" className="relative min-h-[420px] flex-1 md:min-h-0">
-          {comparing ? (
-            <CompareChart
-              entries={compareEntries}
+        {pageView === "overview" ? (
+          <MarketOverview
+            items={screenerState?.items ?? null}
+            loading={screenerState?.requestKey !== screenerKey}
+            error={screenerState?.requestKey === screenerKey ? screenerState.error : null}
+            rateInput={rateInput}
+            rateValid={parseRate(rateInput) !== null}
+            onRateInput={setRateInput}
+            onSelect={selectFromOverview}
+            onRetry={retry}
+            account={<AccountMenu onSignIn={openSignIn} />}
+          />
+        ) : (
+          <>
+            <ChartHeader
+              instrument={selected}
+              appliedRate={instrumentsState?.rate ?? rate}
+              rateInput={rateInput}
+              rateValid={parseRate(rateInput) !== null}
+              onRateInput={setRateInput}
               interval={interval}
+              onIntervalChange={changeInterval}
               range={range}
-              onRemove={removeCompare}
-              onRetry={retry}
+              onRangeChange={setRange}
+              maxYears={maxYears}
+              instruments={instruments}
+              compare={compared.map(({ symbol: s, slot }) => ({ symbol: s, slot }))}
+              onCompareAdd={addCompare}
+              onCompareRemove={removeCompare}
+              onCompareClear={() => setCompare([])}
+              marketView={marketView}
+              account={<AccountMenu onSignIn={openSignIn} />}
             />
-          ) : (
-            <PriceChart
-              series={currentSeries}
-              range={range}
-              view={marketView ? "market" : "value"}
-              indicators={indicators}
-              onWindowChange={visibleWindow.set}
+            <ChartToolbar
+              visibleWindow={visibleWindow}
+              comparing={comparing}
+              disabled={!selected}
+              onOpenDca={() => setDcaOpen(true)}
             />
-          )}
-          {overlay}
-          {loading && <LoadingBar />}
-        </section>
+            <section aria-label="Biểu đồ giá" className="relative min-h-[420px] flex-1 md:min-h-0">
+              {comparing ? (
+                <CompareChart
+                  entries={compareEntries}
+                  interval={interval}
+                  range={range}
+                  onRemove={removeCompare}
+                  onRetry={retry}
+                />
+              ) : (
+                <PriceChart
+                  series={currentSeries}
+                  range={range}
+                  view={marketView ? "market" : "value"}
+                  indicators={indicators}
+                  onWindowChange={visibleWindow.set}
+                />
+              )}
+              {overlay}
+              {loading && <LoadingBar />}
+            </section>
+          </>
+        )}
       </main>
       <AuthDialog
         open={authDialog !== null && !signedIn}

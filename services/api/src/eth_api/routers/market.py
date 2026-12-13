@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
@@ -19,7 +20,8 @@ from eth_api.market import (
     resample_monthly,
     vnd_factor,
 )
-from eth_api.schemas import InstrumentOut, Interval, PriceBarOut, PriceSeriesOut
+from eth_api.schemas import InstrumentOut, Interval, PriceBarOut, PriceSeriesOut, ScreenerItemOut
+from eth_api.screener import SCREENER_SESSIONS, compute_screener_metrics
 
 router = APIRouter(prefix="/api", tags=["market"])
 
@@ -144,3 +146,22 @@ def get_prices(
             for bar in bars
         ],
     )
+
+
+@router.get("/screener", response_model=list[ScreenerItemOut])
+def get_screener(
+    repo: Repository,
+    usd_vnd_rate: UsdVndRate = DEFAULT_USD_VND_RATE,
+    asset_class: Annotated[
+        Literal["stock", "crypto"] | None,
+        Query(description="Optional filter: 'stock' or 'crypto'"),
+    ] = None,
+) -> list[ScreenerItemOut]:
+    """Snapshot of every active instrument with RSI(14), MA20/50, volume ratio, and 52W range."""
+    series_list = repo.list_recent_bars(sessions=SCREENER_SESSIONS, asset_class=asset_class)
+    return [
+        ScreenerItemOut(
+            **asdict(compute_screener_metrics(item.instrument, item.bars, usd_vnd_rate))
+        )
+        for item in series_list
+    ]
